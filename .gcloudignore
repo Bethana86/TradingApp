@@ -1,0 +1,64 @@
+# ==============================================================================
+# NiftyAI - Google Cloud Build & gcloud Deploy Ignore Rules
+# ==============================================================================
+# Excludes local caches, virtual environments, node_modules, Terraform state,
+# and secret files from Cloud Build / gcloud upload archives.
+# ==============================================================================
+
+# Version control & ignore files
+.git/
+.gitignore
+.github/
+
+# Python caches & local virtualenvs (dependencies are installed cleanly in Docker)
+**/__pycache__/
+**/*.py[cod]
+**/*$py.class
+.venv/
+venv/
+backend/.venv/
+backend/venv/
+.uv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node dependencies & local Vite build artifacts (rebuilt in Node stage)
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Local environment & secret credentials
+.env
+.env.*
+!.env.example
+.secrets/
+*service-account*.json
+*sa-key*.json
+*credentials*.json
+gcp-key*.json
+*.pem
+*.key
+
+# Terraform local plugin cache & state files
+infra/terraform/.terraform/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/*.tfvars
+infra/terraform/*.tfvars.json
+
+# IDE, OS & log files
+.vscode/
+.idea/
+*.log
+logs/
+.DS_Store
+Thumbs.db
+desktop.ini

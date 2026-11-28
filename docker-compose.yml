@@ -1,0 +1,85 @@
+# ==============================================================================
+# NiftyAI - Local Development Docker Compose Configuration
+# ==============================================================================
+# Starts the FastAPI backend on port 8000 and the Nginx-served React SPA on
+# port 3000 with live /api and /ws proxying between containers.
+# Usage:
+#   docker compose up --build
+# ==============================================================================
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: niftyai-backend
+    ports:
+      - "8000:8000"
+    environment:
+      PORT: "8000"
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      GOOGLE_CLOUD_PROJECT: ${GOOGLE_CLOUD_PROJECT:-niftyai-dev}
+      BQ_DATASET: ${BQ_DATASET:-niftyai}
+      BQ_LOCATION: ${BQ_LOCATION:-asia-south1}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+      # Uncomment when mounting local Application Default Credentials:
+      # GOOGLE_APPLICATION_CREDENTIALS: /app/.secrets/gcp-sa-key.json
+    volumes:
+      # Live code reload during local development (venv lives safely in /opt/venv)
+      - ./backend:/app
+      # Optional: mount host gcloud ADC credentials read-only for BigQuery testing
+      # - ${USERPROFILE:-$HOME}/.config/gcloud:/home/appuser/.config/gcloud:ro
+    command:
+      - uvicorn
+      - app.main:app
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --reload
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+    networks:
+      - niftyai-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+    container_name: niftyai-frontend
+    ports:
+      - "3000:8080"
+    environment:
+      PORT: "8080"
+      BACKEND_URL: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/nginx-health >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - niftyai-network
+
+networks:
+  niftyai-network:
+    name: niftyai-network
+    driver: bridge

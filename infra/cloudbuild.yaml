@@ -1,0 +1,141 @@
+# ==============================================================================
+# NiftyAI - Google Cloud Build CI/CD Pipeline
+# ==============================================================================
+# Builds and pushes backend and frontend Docker images to Artifact Registry,
+# then deploys both services to Cloud Run in asia-south1 (Mumbai).
+#
+# Manual trigger example:
+#   gcloud builds submit --config=infra/cloudbuild.yaml \
+#     --substitutions=_REGION=asia-south1,_ENVIRONMENT=prod,_IMAGE_TAG=v1.0.0
+# ==============================================================================
+
+substitutions:
+  _REGION: asia-south1
+  _AR_REPO: niftyai
+  _BACKEND_SERVICE: niftyai-prod-backend
+  _FRONTEND_SERVICE: niftyai-prod-frontend
+  _SERVICE_ACCOUNT: niftyai-prod-app
+  _BQ_DATASET: niftyai
+  _ENVIRONMENT: prod
+  _IMAGE_TAG: latest
+  # Set to "--allow-unauthenticated" if frontend Nginx proxies directly to
+  # backend without Cloud Run IAM token injection or API Gateway.
+  _BACKEND_AUTH_FLAG: "--no-allow-unauthenticated"
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+  machineType: E2_HIGHCPU_8
+
+steps:
+  # ----------------------------------------------------------------------------
+  # 1. Build Backend Container Image (Parallel)
+  # ----------------------------------------------------------------------------
+  - id: build-backend
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args:
+      - build
+      - --file=backend/Dockerfile
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend:${_IMAGE_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend:${BUILD_ID}
+      - ./backend
+
+  # ----------------------------------------------------------------------------
+  # 2. Build Frontend Container Image (Parallel)
+  # ----------------------------------------------------------------------------
+  - id: build-frontend
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["-"]
+    args:
+      - build
+      - --file=frontend/Dockerfile
+      - --build-arg=VITE_API_BASE_URL=/api
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend:${_IMAGE_TAG}
+      - --tag=${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend:${BUILD_ID}
+      - ./frontend
+
+  # ----------------------------------------------------------------------------
+  # 3. Push Backend Image to Artifact Registry
+  # ----------------------------------------------------------------------------
+  - id: push-backend
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["build-backend"]
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend
+
+  # ----------------------------------------------------------------------------
+  # 4. Push Frontend Image to Artifact Registry
+  # ----------------------------------------------------------------------------
+  - id: push-frontend
+    name: gcr.io/cloud-builders/docker
+    waitFor: ["build-frontend"]
+    args:
+      - push
+      - --all-tags
+      - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend
+
+  # ----------------------------------------------------------------------------
+  # 5. Deploy Backend Service to Cloud Run
+  # ----------------------------------------------------------------------------
+  - id: deploy-backend
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ["push-backend"]
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        gcloud run deploy "${_BACKEND_SERVICE}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend:${BUILD_ID}" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --port=8000 \
+          --service-account="${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --cpu=1 \
+          --memory=1Gi \
+          --min-instances=0 \
+          --max-instances=10 \
+          --timeout=300 \
+          --set-env-vars="GOOGLE_CLOUD_PROJECT=${PROJECT_ID},BQ_DATASET=${_BQ_DATASET},BQ_LOCATION=${_REGION},ENVIRONMENT=${_ENVIRONMENT}" \
+          ${_BACKEND_AUTH_FLAG} \
+          --quiet
+
+  # ----------------------------------------------------------------------------
+  # 6. Deploy Frontend Service to Cloud Run (Wired to Live Backend URL)
+  # ----------------------------------------------------------------------------
+  - id: deploy-frontend
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    waitFor: ["push-frontend", "deploy-backend"]
+    entrypoint: bash
+    args:
+      - -ceu
+      - |
+        BACKEND_URL="$$(gcloud run services describe "${_BACKEND_SERVICE}" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --format='value(status.url)')"
+
+        echo "Deploying frontend pointing to backend: $${BACKEND_URL}"
+
+        gcloud run deploy "${_FRONTEND_SERVICE}" \
+          --image="${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend:${BUILD_ID}" \
+          --region="${_REGION}" \
+          --platform=managed \
+          --port=8080 \
+          --service-account="${_SERVICE_ACCOUNT}@${PROJECT_ID}.iam.gserviceaccount.com" \
+          --cpu=1 \
+          --memory=512Mi \
+          --min-instances=0 \
+          --max-instances=10 \
+          --set-env-vars="BACKEND_URL=$${BACKEND_URL}" \
+          --allow-unauthenticated \
+          --quiet
+
+images:
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend:${_IMAGE_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-backend:${BUILD_ID}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend:${_IMAGE_TAG}
+  - ${_REGION}-docker.pkg.dev/${PROJECT_ID}/${_AR_REPO}/niftyai-frontend:${BUILD_ID}
+
+timeout: 1800s
