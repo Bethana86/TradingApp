@@ -44,23 +44,8 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 # Runtime entrypoint hook to adapt Cloud Run's $PORT and $BACKEND_URL env vars
 # while keeping frontend/nginx.conf valid standalone Nginx syntax for local use.
-RUN cat <<'EOF' > /docker-entrypoint.d/99-niftyai-runtime.sh
-#!/bin/sh
-set -eu
-
-CONF="/etc/nginx/conf.d/default.conf"
-LISTEN_PORT="${PORT:-8080}"
-
-# Update listening port when Cloud Run or compose specifies PORT
-sed -i "s/listen[[:space:]]\+8080;/listen ${LISTEN_PORT};/g" "$CONF"
-
-# Override default Docker Compose backend upstream when BACKEND_URL is set
-if [ -n "${BACKEND_URL:-}" ]; then
-  CLEAN_BACKEND_URL="${BACKEND_URL%/}"
-  sed -i "s|http://backend:8000|${CLEAN_BACKEND_URL}|g" "$CONF"
-fi
-EOF
-RUN chmod +x /docker-entrypoint.d/99-niftyai-runtime.sh
+RUN printf '#!/bin/sh\nset -eu\nCONF="/etc/nginx/conf.d/default.conf"\nLISTEN_PORT="${PORT:-8080}"\nsed -i "s/listen[[:space:]]\\+8080;/listen ${LISTEN_PORT};/g" "$CONF"\nif [ -n "${BACKEND_URL:-}" ]; then\n  CLEAN_BACKEND_URL="${BACKEND_URL%/}"\n  sed -i "s|http://backend:8000|${CLEAN_BACKEND_URL}|g" "$CONF"\nfi\n' > /docker-entrypoint.d/99-niftyai-runtime.sh \
+    && chmod +x /docker-entrypoint.d/99-niftyai-runtime.sh
 
 EXPOSE 8080
 
