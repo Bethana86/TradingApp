@@ -224,8 +224,8 @@ class SentimentService:
         )
         self.model_name = (
             model_name
-            or _resolve_setting("GEMINI_MODEL", "gemini_model", default="gemini-2.0-flash")
-            or "gemini-2.0-flash"
+            or _resolve_setting("GEMINI_MODEL", "gemini_model", default="gemini-2.5-flash")
+            or "gemini-2.5-flash"
         )
         self.cache = cache or cache_service
         self.cache_ttl = max(1, int(cache_ttl))

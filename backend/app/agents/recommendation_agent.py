@@ -45,7 +45,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "gemini-2.0-flash"
+MODEL_NAME = "gemini-2.5-flash"
 INDIA_RISK_FREE_RATE = 0.065  # ~6.5% 91-day Indian T-Bill proxy
 
 SEBI_DISCLAIMER = (

@@ -45,7 +45,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "gemini-2.0-flash"
+MODEL_NAME = "gemini-2.5-flash"
 GOOGLE_NEWS_RSS_BASE = "https://news.google.com/rss/search"
 DEFAULT_VERTEX_LOCATION = "us-central1"
 

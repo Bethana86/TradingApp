@@ -96,7 +96,7 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "gemini-2.0-flash"
+MODEL_NAME = "gemini-2.5-flash"
 
 ORCHESTRATOR_INSTRUCTION = """You are NiftyAI, an expert Indian stock market analyst specializing in NSE Nifty 50 stocks.
 You help users with stock analysis, forecasting, sentiment analysis, and recommendations.

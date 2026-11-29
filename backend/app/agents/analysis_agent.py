@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - handled gracefully at runtime
 
 logger = logging.getLogger(__name__)
 
-MODEL_NAME = "gemini-2.0-flash"
+MODEL_NAME = "gemini-2.5-flash"
 
 # Common NSE Nifty 50 symbol -> company name mapping for query enrichment and aliases
 NIFTY_50_COMPANIES: dict[str, str] = {
