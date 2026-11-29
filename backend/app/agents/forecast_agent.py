@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 MODEL_NAME = "gemini-2.5-flash"
 
-DEFAULT_DATASET = "trading_app"
+DEFAULT_DATASET = "niftyai_data"
 DEFAULT_TABLE = "stock_prices"
 DEFAULT_TIMESFM_MODEL = "TimesFM 2.0"
 
@@ -64,14 +64,15 @@ def _sanitize_model_suffix(symbol: str) -> str:
 def _get_bigquery_config() -> dict[str, str | None]:
     """Read BigQuery configuration from environment variables."""
     project_id = (
-        os.getenv("BIGQUERY_PROJECT")
+        os.getenv("GCP_PROJECT_ID")
+        or os.getenv("BIGQUERY_PROJECT")
         or os.getenv("GOOGLE_CLOUD_PROJECT")
         or os.getenv("GCP_PROJECT")
     )
-    dataset = os.getenv("BIGQUERY_DATASET", DEFAULT_DATASET)
+    dataset = os.getenv("BQ_DATASET") or os.getenv("BIGQUERY_DATASET") or DEFAULT_DATASET
     table = os.getenv("BIGQUERY_STOCK_TABLE", DEFAULT_TABLE)
     timesfm_model = os.getenv("BIGQUERY_TIMESFM_MODEL", DEFAULT_TIMESFM_MODEL)
-    location = os.getenv("BIGQUERY_LOCATION") or None
+    location = os.getenv("BQ_LOCATION") or os.getenv("BIGQUERY_LOCATION") or "asia-south1"
     return {
         "project_id": project_id,
         "dataset": _validate_sql_identifier(dataset, "dataset"),
@@ -124,7 +125,7 @@ def _query_ai_forecast(
                 TIMESTAMP(date) AS ts,
                 CAST(close AS FLOAT64) AS close
             FROM `{source_table_fqn}`
-            WHERE UPPER(symbol) = @symbol
+            WHERE UPPER(symbol) IN (@symbol, @yf_symbol)
               AND close IS NOT NULL
             ORDER BY date ASC
         ),
@@ -139,6 +140,7 @@ def _query_ai_forecast(
     job_config = bigquery.QueryJobConfig(
         query_parameters=[
             bigquery.ScalarQueryParameter("symbol", "STRING", clean_symbol),
+            bigquery.ScalarQueryParameter("yf_symbol", "STRING", f"{clean_symbol}.NS"),
             bigquery.ScalarQueryParameter("timesfm_model", "STRING", timesfm_model),
             bigquery.ScalarQueryParameter("horizon", "INT64", horizon_days),
             bigquery.ScalarQueryParameter("confidence_level", "FLOAT64", confidence_level),
