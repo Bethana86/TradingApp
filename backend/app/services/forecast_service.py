@@ -7,6 +7,7 @@ from typing import Any
 
 from .bigquery_service import BigQueryService
 from .cache_service import cache_service
+from .data_ingestion import DataIngestionService
 from .observability import get_logger
 
 try:
@@ -25,22 +26,24 @@ class ForecastService:
     def __init__(self, bigquery_service: BigQueryService | None = None) -> None:
         self.settings = get_settings()
         self.bq = bigquery_service or BigQueryService()
+        self.ingestion = DataIngestionService(bigquery_service=self.bq)
 
     async def generate_forecast(self, symbol: str, horizon_days: int = 84) -> ForecastResult:
-        """Run or retrieve a BigQuery ML TimesFM forecast for ``symbol``."""
+        """Run or retrieve a BigQuery ML TimesFM AI.FORECAST for ``symbol``."""
         normalized = self.settings.normalize_nifty50_symbol(symbol)
         cache_key = f"forecast:{normalized}:{horizon_days}"
         cached = cache_service.get(cache_key)
         if cached is not None:
             return cached
 
-        raw_points: list[dict[str, Any]]
-        try:
-            raw_points = await self.bq.run_forecast(normalized, horizon=horizon_days)
-        except Exception as exc:
-            logger.info("Creating BigQuery ML TimesFM model for %s after initial query failed: %s", normalized, exc)
-            await self.bq.create_timesfm_model(normalized)
-            raw_points = await self.bq.run_forecast(normalized, horizon=horizon_days)
+        existing_prices = await self.bq.get_latest_prices(normalized, days=365)
+        if len(existing_prices) < 30:
+            logger.info("Bootstrapping historical prices in BigQuery for %s", normalized)
+            df = await self.ingestion.fetch_stock_data(normalized, period="2y")
+            if df is not None and not df.empty:
+                await self.bq.store_prices(normalized, df)
+
+        raw_points: list[dict[str, Any]] = await self.bq.run_forecast(normalized, horizon=horizon_days)
 
         points: list[ForecastPoint] = []
         for item in raw_points:

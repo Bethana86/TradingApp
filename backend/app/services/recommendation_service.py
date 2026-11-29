@@ -34,7 +34,7 @@ class RecommendationService:
         if cached is not None:
             return cached
 
-        raw: dict[str, Any] = await asyncio.to_thread(generate_recommendation, normalized)
+        raw: dict[str, Any] = await generate_recommendation(normalized)
         if raw.get("status") == "error":
             raise ValueError(raw.get("error") or f"Unable to generate recommendation for {normalized}")
 

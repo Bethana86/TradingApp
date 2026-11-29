@@ -313,8 +313,11 @@ def setup_observability(
 
     if enable_cloud_logging and gcp_logging is not None and CloudLoggingHandler is not None:
         try:
+            import re as _re
+
+            safe_log_name = _re.sub(r"[^a-zA-Z0-9._-]", "-", service_name).strip("-") or "niftyai-backend"
             client = gcp_logging.Client(project=_project_id)
-            cloud_handler = CloudLoggingHandler(client, name=service_name)
+            cloud_handler = CloudLoggingHandler(client, name=safe_log_name)
             cloud_handler.setLevel(resolved_level)
             setattr(cloud_handler, "_trading_app_managed", True)
             root_logger.addHandler(cloud_handler)

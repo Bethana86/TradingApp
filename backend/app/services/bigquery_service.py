@@ -343,12 +343,11 @@ class BigQueryService:
         sql = f"""
         CREATE OR REPLACE MODEL `{model_id}`
         OPTIONS(
-          MODEL_TYPE='TIME_SERIES',
+          MODEL_TYPE='ARIMA_PLUS',
           TIME_SERIES_TIMESTAMP_COL='date',
           TIME_SERIES_DATA_COL='close',
           TIME_SERIES_ID_COL='symbol',
-          HOLIDAY_REGION='IN',
-          FORECAST_LIMIT_LOWER_BOUND=0
+          HOLIDAY_REGION='IN'
         ) AS
         SELECT date, close, symbol
         FROM `{prices_table}`
@@ -381,23 +380,45 @@ class BigQueryService:
             raise ValueError(f"horizon must be an integer between 1 and 3650, got {horizon!r}")
 
         project = self._require_project_id()
-        symbol_clean = clean_symbol_identifier(symbol)
-        model_id = f"{project}.{self.dataset_id}.timesfm_{symbol_clean}"
+        prices_table = f"{project}.{self.dataset_id}.stock_prices"
+        params = [bigquery.ScalarQueryParameter("symbol", "STRING", symbol)]
 
         sql_80 = f"""
         SELECT *
-        FROM ML.FORECAST(MODEL `{model_id}`,
-          STRUCT({horizon} AS horizon, 0.8 AS confidence_level))
+        FROM AI.FORECAST(
+          (
+            SELECT TIMESTAMP(date) AS date, close
+            FROM `{prices_table}`
+            WHERE symbol = @symbol
+            ORDER BY date
+          ),
+          data_col => 'close',
+          timestamp_col => 'date',
+          horizon => {horizon},
+          confidence_level => 0.8
+        )
+        ORDER BY forecast_timestamp
         """
         sql_95 = f"""
         SELECT *
-        FROM ML.FORECAST(MODEL `{model_id}`,
-          STRUCT({horizon} AS horizon, 0.95 AS confidence_level))
+        FROM AI.FORECAST(
+          (
+            SELECT TIMESTAMP(date) AS date, close
+            FROM `{prices_table}`
+            WHERE symbol = @symbol
+            ORDER BY date
+          ),
+          data_col => 'close',
+          timestamp_col => 'date',
+          horizon => {horizon},
+          confidence_level => 0.95
+        )
+        ORDER BY forecast_timestamp
         """
 
         rows_80, rows_95 = await asyncio.gather(
-            self.execute_query(sql_80, operation="run_forecast_80"),
-            self.execute_query(sql_95, operation="run_forecast_95"),
+            self.execute_query(sql_80, params=params, operation="run_forecast_80"),
+            self.execute_query(sql_95, params=params, operation="run_forecast_95"),
         )
 
         generated_at = datetime.now(timezone.utc).isoformat()
