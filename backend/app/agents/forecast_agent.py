@@ -467,11 +467,11 @@ def _run_timesfm_forecast_sync(symbol: str, horizon_days: int = 84) -> dict[str,
 
 
 async def run_timesfm_forecast(symbol: str, horizon_days: int = 84) -> dict[str, Any]:
-    """Run BigQuery ML time-series forecasting (TimesFM / TIME_SERIES) for an NSE stock.
+    """Run BigQuery ML time-series forecasting (TimesFM AI.FORECAST) for an NSE stock.
 
-    Connects to BigQuery, runs AI.FORECAST with TimesFM (with BigQuery ML
-    CREATE OR REPLACE MODEL / ML.FORECAST fallback), and computes both 80% and
-    95% prediction intervals over the requested horizon (default 84 days / 12 weeks).
+    Connects to BigQuery via ForecastService, bootstraps historical prices if needed,
+    runs AI.FORECAST with TimesFM at 80% and 95% prediction intervals over the
+    requested horizon (default 84 days / 12 weeks).
 
     Args:
         symbol: NSE stock symbol (e.g., 'RELIANCE', 'TCS', 'INFY').
@@ -481,8 +481,95 @@ async def run_timesfm_forecast(symbol: str, horizon_days: int = 84) -> dict[str,
         Dictionary containing forecast trajectory points with 80% and 95%
         confidence bands, projected return percentage, and trend direction.
     """
+    if horizon_days < 1 or horizon_days > 365:
+        return {
+            "status": "error",
+            "symbol": symbol,
+            "error": "horizon_days must be between 1 and 365.",
+        }
+
     try:
-        return await asyncio.to_thread(_run_timesfm_forecast_sync, symbol, horizon_days)
+        clean_symbol, yf_symbol = normalize_nse_symbol(symbol)
+        try:
+            from ..services.forecast_service import ForecastService
+        except ImportError:
+            from services.forecast_service import ForecastService  # type: ignore[no-redef]
+
+        svc = ForecastService()
+        result = await svc.generate_forecast(yf_symbol, horizon_days=horizon_days)
+        pts = result.forecast_points
+        if not pts:
+            return {
+                "status": "error",
+                "symbol": clean_symbol,
+                "yf_symbol": yf_symbol,
+                "error": f"Forecast query returned no points for {yf_symbol}.",
+            }
+
+        formatted_points = [
+            {
+                "date": pt.date.isoformat(),
+                "forecast_price": pt.predicted_close,
+                "ci_80_lower": pt.lower_bound_80,
+                "ci_80_upper": pt.upper_bound_80,
+                "ci_95_lower": pt.lower_bound_95,
+                "ci_95_upper": pt.upper_bound_95,
+            }
+            for pt in pts
+        ]
+
+        latest_rows = await svc.bq.get_latest_prices(yf_symbol, days=30)
+        latest_price = (
+            round(float(latest_rows[-1]["close"]), 2)
+            if latest_rows and latest_rows[-1].get("close") is not None
+            else None
+        )
+        start_forecast = formatted_points[0]["forecast_price"]
+        end_forecast = formatted_points[-1]["forecast_price"]
+        baseline_price = latest_price if latest_price else start_forecast
+
+        expected_change = round(end_forecast - baseline_price, 2) if baseline_price else None
+        expected_return_pct = (
+            round(((end_forecast - baseline_price) / baseline_price) * 100.0, 2)
+            if baseline_price and baseline_price > 0
+            else None
+        )
+
+        if expected_return_pct is None:
+            trend_direction = "neutral"
+        elif expected_return_pct >= 5.0:
+            trend_direction = "bullish"
+        elif expected_return_pct <= -5.0:
+            trend_direction = "bearish"
+        else:
+            trend_direction = "sideways"
+
+        return {
+            "status": "success",
+            "symbol": clean_symbol,
+            "yf_symbol": yf_symbol,
+            "model": "BigQuery ML TimesFM (AI.FORECAST)",
+            "horizon_days": horizon_days,
+            "horizon_weeks": round(horizon_days / 7.0, 1),
+            "currency": "INR",
+            "last_observed_price": latest_price,
+            "forecast_start_date": formatted_points[0]["date"],
+            "forecast_end_date": formatted_points[-1]["date"],
+            "forecast_start_price": start_forecast,
+            "forecast_end_price": end_forecast,
+            "expected_change": expected_change,
+            "expected_return_percent": expected_return_pct,
+            "trend_direction": trend_direction,
+            "end_ci_80": {
+                "lower": formatted_points[-1]["ci_80_lower"],
+                "upper": formatted_points[-1]["ci_80_upper"],
+            },
+            "end_ci_95": {
+                "lower": formatted_points[-1]["ci_95_lower"],
+                "upper": formatted_points[-1]["ci_95_upper"],
+            },
+            "forecast_points": formatted_points,
+        }
     except Exception as exc:
         logger.exception("Unexpected error in run_timesfm_forecast for %s", symbol)
         return {
