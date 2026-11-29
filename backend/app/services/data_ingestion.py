@@ -335,44 +335,31 @@ class DataIngestionService:
         with self._tracer.start_as_current_span("ingestion.ingest_daily") as span:
             try:
                 await self.bigquery_service.setup_tables()
-                fetched_map = await self.fetch_all_nifty50(period="1d")
+                fetched_map = await self.fetch_all_nifty50(period="5d")
                 summary["fetched_count"] = len(fetched_map)
 
-                for symbol in self.symbols:
+                sem = asyncio.Semaphore(10)
+
+                async def _ingest_symbol(symbol: str) -> None:
                     raw_df = fetched_map.get(symbol)
                     if raw_df is None or raw_df.empty:
                         summary["errors"].append(f"{symbol}: no data returned")
-                        continue
+                        return
+                    async with sem:
+                        try:
+                            clean_df, val_warnings = self.validate_data(symbol, raw_df)
+                            summary["validation_warnings"].extend(val_warnings)
+                            if clean_df.empty:
+                                summary["errors"].append(f"{symbol}: all rows failed validation")
+                                return
+                            stored = await self.bigquery_service.store_prices(symbol, clean_df)
+                            summary["loaded_count"] += 1
+                            summary["rows_stored"] += stored
+                        except Exception as exc:
+                            logger.error("Daily ingestion failed for %s: %s", symbol, exc)
+                            summary["errors"].append(f"{symbol}: {exc}")
 
-                    try:
-                        clean_df, val_warnings = self.validate_data(symbol, raw_df)
-                        summary["validation_warnings"].extend(val_warnings)
-                        if clean_df.empty:
-                            summary["errors"].append(f"{symbol}: all rows failed validation")
-                            continue
-
-                        stored = await self.bigquery_service.store_prices(symbol, clean_df)
-                        summary["loaded_count"] += 1
-                        summary["rows_stored"] += stored
-
-                        model_name = f"timesfm_{clean_symbol_identifier(symbol)}"
-                        model_age_days = await self.bigquery_service.get_model_age_days(model_name)
-                        needs_retrain = (
-                            model_age_days is None or model_age_days > self.retrain_interval_days
-                        )
-
-                        if needs_retrain:
-                            await self.bigquery_service.create_timesfm_model(symbol)
-                            summary["retrained_models"].append(symbol)
-
-                            forecast_rows = await self.bigquery_service.run_forecast(
-                                symbol, horizon=self.forecast_horizon
-                            )
-                            await self.bigquery_service.store_forecast(symbol, forecast_rows)
-                            summary["forecasts_generated"].append(symbol)
-                    except Exception as exc:
-                        logger.error("Daily ingestion failed for %s: %s", symbol, exc)
-                        summary["errors"].append(f"{symbol}: {exc}")
+                await asyncio.gather(*[_ingest_symbol(s) for s in self.symbols])
 
                 if summary["errors"] and summary["loaded_count"] == 0:
                     summary["status"] = "failed"

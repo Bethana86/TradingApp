@@ -97,7 +97,7 @@ steps:
           --min-instances=0 \
           --max-instances=10 \
           --timeout=300 \
-          --set-env-vars="GCP_PROJECT_ID=${PROJECT_ID},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},BQ_DATASET=${_BQ_DATASET},BQ_LOCATION=${_REGION},ENVIRONMENT=${_ENVIRONMENT}" \
+          --set-env-vars="GCP_PROJECT_ID=${PROJECT_ID},GOOGLE_CLOUD_PROJECT=${PROJECT_ID},GOOGLE_CLOUD_LOCATION=us-central1,GOOGLE_GENAI_USE_VERTEXAI=TRUE,BQ_DATASET=${_BQ_DATASET},BQ_LOCATION=${_REGION},ENVIRONMENT=${_ENVIRONMENT}" \
           ${_BACKEND_AUTH_FLAG} \
           --quiet
 

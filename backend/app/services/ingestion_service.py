@@ -32,7 +32,7 @@ class IngestionService:
         # Invalidate cached market data so fresh quotes and forecasts are served
         cache_service.clear()
 
-        updated = int(raw.get("stocks_updated", raw.get("succeeded", 0)) or 0)
+        updated = int(raw.get("loaded_count", raw.get("stocks_updated", raw.get("succeeded", 0))) or 0)
         errors_raw = raw.get("errors", [])
         errors = [str(e) for e in errors_raw] if isinstance(errors_raw, list) else [str(errors_raw)]
         status = str(raw.get("status") or ("completed" if not errors else "completed_with_errors"))

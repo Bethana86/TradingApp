@@ -118,7 +118,10 @@ export async function getStockRecommendation(symbol, params = {}) {
  * Fetch all stock recommendations across the universe.
  */
 export async function getRecommendations(params = {}) {
-  const { data } = await apiClient.get('/recommendations', { params });
+  const { data } = await apiClient.get('/recommendations', {
+    params,
+    timeout: 120000,
+  });
   return data;
 }
 
@@ -135,11 +138,15 @@ export async function getDashboardSummary() {
  */
 export async function triggerBatchIngestion(payload = {}) {
   try {
-    const { data } = await apiClient.post('/batch/ingest', payload);
+    const { data } = await apiClient.post('/batch/ingest', payload, {
+      timeout: 120000,
+    });
     return data;
   } catch (err) {
     if (err.status === 404) {
-      const { data } = await apiClient.post('/ingestion/batch', payload);
+      const { data } = await apiClient.post('/ingestion/batch', payload, {
+        timeout: 120000,
+      });
       return data;
     }
     throw err;

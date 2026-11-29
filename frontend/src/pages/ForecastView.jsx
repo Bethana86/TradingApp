@@ -99,7 +99,7 @@ export default function ForecastView() {
     const raw = forecastQuery.data || {};
     const list = Array.isArray(raw)
       ? raw
-      : raw.forecast || raw.predictions || raw.series || raw.data || [];
+      : raw.forecast_points || raw.forecast || raw.predictions || raw.series || raw.data || [];
 
     const historicalFromForecast = Array.isArray(raw.historical) ? raw.historical : null;
     const priceFallback = Array.isArray(pricesQuery.data)
@@ -120,10 +120,11 @@ export default function ForecastView() {
       historical,
       currentPrice,
       modelName:
+        modelInfo.model_type ||
         modelInfo.name ||
         modelInfo.model_name ||
         raw.model_name ||
-        'Chronos / Prophet Ensemble',
+        'BigQuery ML TimesFM (AI.FORECAST)',
       horizon: modelInfo.horizon || raw.horizon || `${horizonWeeks} Weeks`,
       trainedAt: modelInfo.trained_at || raw.generated_at || raw.updated_at,
       rmse: toFiniteNumber(metrics.rmse ?? raw.rmse),
@@ -137,7 +138,11 @@ export default function ForecastView() {
   const finalPoint = forecastParsed.list[forecastParsed.list.length - 1];
   const terminalPredicted = finalPoint
     ? toFiniteNumber(
-        finalPoint.predicted ?? finalPoint.forecast ?? finalPoint.yhat ?? finalPoint.price
+        finalPoint.predicted_close ??
+          finalPoint.predicted ??
+          finalPoint.forecast ??
+          finalPoint.yhat ??
+          finalPoint.price
       )
     : null;
   const impliedChangePct =
@@ -380,12 +385,17 @@ export default function ForecastView() {
                     <tbody className="divide-y divide-gray-800/80">
                       {forecastParsed.list.map((pt, idx) => {
                         const predicted = toFiniteNumber(
-                          pt.predicted ?? pt.forecast ?? pt.yhat ?? pt.mean ?? pt.price
+                          pt.predicted_close ??
+                            pt.predicted ??
+                            pt.forecast ??
+                            pt.yhat ??
+                            pt.mean ??
+                            pt.price
                         );
-                        const l80 = toFiniteNumber(pt.lower_80 ?? pt.ci_80_lower ?? pt.p10);
-                        const u80 = toFiniteNumber(pt.upper_80 ?? pt.ci_80_upper ?? pt.p90);
-                        const l95 = toFiniteNumber(pt.lower_95 ?? pt.ci_95_lower ?? pt.yhat_lower);
-                        const u95 = toFiniteNumber(pt.upper_95 ?? pt.ci_95_upper ?? pt.yhat_upper);
+                        const l80 = toFiniteNumber(pt.lower_bound_80 ?? pt.lower_80 ?? pt.ci_80_lower ?? pt.p10);
+                        const u80 = toFiniteNumber(pt.upper_bound_80 ?? pt.upper_80 ?? pt.ci_80_upper ?? pt.p90);
+                        const l95 = toFiniteNumber(pt.lower_bound_95 ?? pt.lower_95 ?? pt.ci_95_lower ?? pt.yhat_lower);
+                        const u95 = toFiniteNumber(pt.upper_bound_95 ?? pt.upper_95 ?? pt.ci_95_upper ?? pt.yhat_upper);
 
                         return (
                           <tr key={pt.date || idx} className="hover:bg-gray-800/50 transition-colors">
